@@ -45,6 +45,15 @@ input,select{width:100%;padding:11px;border:1px solid #ddd3c2;border-radius:12px
 </style>
 </head>
 <body>
+<div id="loginView" style="display:none;padding:60px 24px;max-width:420px;margin:0 auto">
+<h1 style="text-align:center">家庭库存清单</h1>
+<p style="text-align:center;color:#8a7f70">登录后查看和家人共享的库存</p>
+<label>邮箱</label><input id="email" type="email" autocomplete="email">
+<label>密码</label><input id="password" type="password" autocomplete="current-password">
+<div class="actions"><button class="primary" onclick="login()">登录</button>
+<button class="ghost" onclick="signup()">注册新账号</button></div>
+<p id="loginMsg" style="color:#dc2626;text-align:center"></p></div>
+<div id="appView" style="display:none">
 <header><h1>家庭库存清单</h1><div class="sub">日用品 · 食品 · 药品，和家人共同维护</div></header>
 <section class="stats">
 <div class="stat"><b id="sTotal">-</b><span>总物品</span></div>
@@ -62,7 +71,7 @@ input,select{width:100%;padding:11px;border:1px solid #ddd3c2;border-radius:12px
 <main class="list" id="list"></main>
 </div>
 <div id="buyView" style="display:none"><main class="list" id="buyList"></main></div>
-<button class="fab" onclick="openAdd()">+</button>
+<button class="fab" onclick="openAdd()">+</button></div>
 
 <dialog id="dlg">
 <h2 id="dlgTitle" style="margin:0">添加物品</h2>
@@ -86,9 +95,10 @@ input,select{width:100%;padding:11px;border:1px solid #ddd3c2;border-radius:12px
 <script>
 const API="https://yluhstevltppqriptezw.supabase.co/rest/v1";
 const KEY="sb_publishable_8gx_y8Qcu3_dS0nieUKQKg_Xbxy1L-G";
-const H={"apikey":KEY,"Authorization":"Bearer "+KEY,"Content-Type":"application/json","Prefer":"return=representation"};
+let TOKEN=localStorage.getItem("stock_token")||"";
+const H={"apikey":KEY,"Content-Type":"application/json","Prefer":"return=representation"};
 let items=[],buy=[],cat="全部",editId=null;
-async function req(path,opt={}){const r=await fetch(API+path,{...opt,headers:{...H,...(opt.headers||{})}});if(!r.ok)throw new Error(await r.text());return r.status===204?null:r.json()}
+async function req(path,opt={}){const r=await fetch(API+path,{...opt,headers:{...H,"Authorization":"Bearer "+(TOKEN||KEY),...(opt.headers||{})}});if(r.status===401){logout()}if(!r.ok)throw new Error(await r.text());return r.status===204?null:r.json()}
 async function load(){
  items=await req("/items?select=*&order=expiry_date.asc.nullslast,created_at.desc");
  buy=await req("/shopping_items?select=*&done=eq.false&order=created_at.desc");
@@ -167,8 +177,27 @@ async function saveItem(){
 }
 async function deleteItem(){if(!confirm("确定删除这件物品？"))return;
  await req("/items?id=eq."+editId,{method:"DELETE"});dlg.close();await load()}
-load().catch(e=>{list.innerHTML=`<div class="empty">加载失败，请检查网络后刷新<br>${esc(e.message)}</div>`});
-setInterval(()=>load().catch(()=>{}),30000);
+async function auth(path){
+ const r=await fetch("https://yluhstevltppqriptezw.supabase.co/auth/v1/"+path,{method:"POST",
+ headers:{"apikey":KEY,"Content-Type":"application/json"},
+ body:JSON.stringify({email:email.value.trim(),password:password.value})});
+ const d=await r.json();
+ if(!r.ok)throw new Error(d.msg||d.message||"操作失败");
+ return d;
+}
+async function login(){try{const d=await auth("token?grant_type=password");
+ TOKEN=d.access_token;localStorage.setItem("stock_token",TOKEN);enterApp();
+}catch(e){loginMsg.textContent="登录失败："+e.message}}
+async function signup(){try{const d=await auth("signup");
+ if(d.access_token){TOKEN=d.access_token;localStorage.setItem("stock_token",TOKEN);enterApp();}
+ else loginMsg.style.color="#2b2620",loginMsg.textContent="注册成功，请查收验证邮件后登录";
+}catch(e){loginMsg.textContent="注册失败："+e.message}}
+function logout(){TOKEN="";localStorage.removeItem("stock_token");
+ appView.style.display="none";loginView.style.display="";}
+function enterApp(){loginView.style.display="none";appView.style.display="";
+ load().catch(e=>{list.innerHTML=`<div class="empty">加载失败<br>${esc(e.message)}</div>`});}
+if(TOKEN)enterApp();else loginView.style.display="";
+setInterval(()=>{if(TOKEN)load().catch(()=>{})},30000);
 </script>
 </body>
 </html>
