@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>家庭库存清单</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="家庭库存">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f6f4ef;color:#2b2620}
+header{padding:20px 16px 8px}h1{margin:0;font-size:24px}.sub{color:#8a7f70;font-size:13px;margin-top:4px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 16px}
+.stat{background:#fff;border-radius:14px;padding:12px 8px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.05)}
+.stat b{font-size:22px;display:block}.stat span{font-size:12px;color:#8a7f70}
+.stat.warn b{color:#d97706}.stat.bad b{color:#dc2626}
+.tabs{display:flex;gap:8px;padding:4px 16px 12px}
+.tab{flex:1;padding:10px;border:0;border-radius:999px;background:#e9e2d6;font-size:15px}
+.tab.on{background:#2b2620;color:#fff}
+.bar{display:flex;gap:8px;padding:0 16px 12px}
+.bar input{flex:1;padding:11px 14px;border:1px solid #ddd3c2;border-radius:999px;font-size:15px;background:#fff}
+.chips{display:flex;gap:8px;padding:0 16px 12px;overflow-x:auto}
+.chip{padding:7px 14px;border-radius:999px;border:1px solid #ddd3c2;background:#fff;white-space:nowrap;font-size:14px}
+.chip.on{background:#b7794c;color:#fff;border-color:#b7794c}
+.list{padding:0 16px 100px;display:flex;flex-direction:column;gap:10px}
+.card{background:#fff;border-radius:16px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,.05)}
+.row{display:flex;align-items:center;gap:10px}.grow{flex:1;min-width:0}
+.name{font-size:17px;font-weight:600}.meta{font-size:13px;color:#8a7f70;margin-top:3px;line-height:1.5}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;margin-right:6px;background:#f0e8da}
+.tag.warn{background:#fef3c7;color:#92400e}.tag.bad{background:#fee2e2;color:#991b1b}.tag.low{background:#ffedd5;color:#9a3412}
+.qty{display:flex;align-items:center;gap:8px}
+.qty button{width:34px;height:34px;border-radius:50%;border:1px solid #ddd3c2;background:#fff;font-size:18px}
+.qty b{min-width:44px;text-align:center;font-size:16px}
+.small{font-size:13px;color:#b7794c;background:none;border:0;padding:4px}
+.fab{position:fixed;right:18px;bottom:24px;width:58px;height:58px;border-radius:50%;border:0;background:#b7794c;color:#fff;font-size:28px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+dialog{border:0;border-radius:20px;padding:20px;width:min(92vw,430px)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+label{display:block;font-size:13px;color:#8a7f70;margin:12px 0 5px}
+input,select{width:100%;padding:11px;border:1px solid #ddd3c2;border-radius:12px;font-size:16px;background:#fff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.actions{display:flex;gap:10px;margin-top:20px}
+.actions button{flex:1;padding:13px;border-radius:999px;border:0;font-size:16px}
+.primary{background:#2b2620;color:#fff}.ghost{background:#eee7da}
+.empty{text-align:center;color:#8a7f70;padding:50px 20px;line-height:1.8}
+.check{width:26px;height:26px;accent-color:#b7794c}
+</style>
+</head>
+<body>
+<header><h1>家庭库存清单</h1><div class="sub">日用品 · 食品 · 药品，和家人共同维护</div></header>
+<section class="stats">
+<div class="stat"><b id="sTotal">-</b><span>总物品</span></div>
+<div class="stat warn"><b id="sSoon">-</b><span>30天内临期</span></div>
+<div class="stat bad"><b id="sExpired">-</b><span>已过期</span></div>
+<div class="stat warn"><b id="sBuy">-</b><span>待买</span></div>
+</section>
+<nav class="tabs">
+<button class="tab on" id="tabItems" onclick="showTab('items')">库存</button>
+<button class="tab" id="tabBuy" onclick="showTab('buy')">待买清单</button>
+</nav>
+<div id="itemsView">
+<div class="bar"><input id="search" placeholder="搜索物品、位置…" oninput="render()"></div>
+<div class="chips" id="chips"></div>
+<main class="list" id="list"></main>
+</div>
+<div id="buyView" style="display:none"><main class="list" id="buyList"></main></div>
+<button class="fab" onclick="openAdd()">+</button>
+
+<dialog id="dlg">
+<h2 id="dlgTitle" style="margin:0">添加物品</h2>
+<label>名称</label><input id="fName" placeholder="例如：抽纸">
+<div class="grid2">
+<div><label>分类</label><select id="fCat"><option>日用品</option><option>食品</option><option>药品</option><option>其他</option></select></div>
+<div><label>存放位置</label><input id="fLoc" placeholder="例如：厨房柜子"></div>
+<div><label>数量</label><input id="fQty" type="number" step="any" value="1"></div>
+<div><label>单位</label><input id="fUnit" value="件"></div>
+<div><label>最低库存线</label><input id="fMin" type="number" step="any" value="1"></div>
+<div><label>保质期</label><input id="fExp" type="date"></div>
+</div>
+<label>备注</label><input id="fNotes" placeholder="可留空">
+<div class="actions">
+<button class="ghost" onclick="dlg.close()">取消</button>
+<button class="primary" onclick="saveItem()">保存</button>
+</div>
+<button class="small" id="delBtn" style="display:none;margin-top:14px;color:#dc2626" onclick="deleteItem()">删除这件物品</button>
+</dialog>
+
+<script>
+const API="https://yluhstevltppqriptezw.supabase.co/rest/v1";
+const KEY="sb_publishable_8gx_y8Qcu3_dS0nieUKQKg_Xbxy1L-G";
+const H={"apikey":KEY,"Authorization":"Bearer "+KEY,"Content-Type":"application/json","Prefer":"return=representation"};
+let items=[],buy=[],cat="全部",editId=null;
+async function req(path,opt={}){const r=await fetch(API+path,{...opt,headers:{...H,...(opt.headers||{})}});if(!r.ok)throw new Error(await r.text());return r.status===204?null:r.json()}
+async function load(){
+ items=await req("/items?select=*&order=expiry_date.asc.nullslast,created_at.desc");
+ buy=await req("/shopping_items?select=*&done=eq.false&order=created_at.desc");
+ render();
+}
+function daysLeft(d){if(!d)return null;const t=new Date();t.setHours(0,0,0,0);return Math.round((new Date(d+"T00:00:00")-t)/86400000)}
+function render(){
+ const soon=items.filter(i=>{const d=daysLeft(i.expiry_date);return d!==null&&d>=0&&d<=30}).length;
+ const expired=items.filter(i=>{const d=daysLeft(i.expiry_date);return d!==null&&d<0}).length;
+ sTotal.textContent=items.length;sSoon.textContent=soon;sExpired.textContent=expired;sBuy.textContent=buy.length;
+ const cats=["全部",...new Set(items.map(i=>i.category))];
+ chips.innerHTML=cats.map(c=>`<button class="chip ${c===cat?'on':''}" onclick="cat='${c}';render()">${c}</button>`).join("");
+ const q=search.value.trim();
+ const shown=items.filter(i=>(cat==="全部"||i.category===cat)&&(!q||(i.name+i.location+i.notes).includes(q)));
+ list.innerHTML=shown.length?shown.map(card).join(""):`<div class="empty">还没有物品<br>点右下角 + 添加第一件</div>`;
+ buyList.innerHTML=buy.length?buy.map(b=>`
+  <div class="card"><div class="row">
+   <input type="checkbox" class="check" onchange="doneBuy(${b.id})">
+   <div class="grow"><div class="name">${esc(b.name)}</div><div class="meta">建议买 ${b.quantity} ${esc(b.unit||"件")}</div></div>
+   <button class="small" onclick="removeBuy(${b.id})">移除</button>
+  </div></div>`).join(""):`<div class="empty">待买清单是空的<br>库存不足时会自动出现在这里</div>`;
+}
+function card(i){
+ const d=daysLeft(i.expiry_date);let tags=`<span class="tag">${esc(i.category)}</span>`;
+ if(d!==null&&d<0)tags+=`<span class="tag bad">已过期 ${-d} 天</span>`;
+ else if(d!==null&&d<=30)tags+=`<span class="tag warn">${d} 天后到期</span>`;
+ if(Number(i.quantity)<=Number(i.min_quantity))tags+=`<span class="tag low">库存不足</span>`;
+ return `<div class="card"><div class="row">
+  <div class="grow"><div class="name">${esc(i.name)}</div>
+  <div class="meta">${tags}<br>${i.location?"📍 "+esc(i.location)+"　":""}${i.expiry_date?"保质期 "+i.expiry_date+"　":""}${esc(i.notes||"")}</div></div>
+  <div class="qty"><button onclick="changeQty(${i.id},-1)">−</button><b>${i.quantity} ${esc(i.unit||"件")}</b><button onclick="changeQty(${i.id},1)">+</button></div>
+ </div>
+ <div style="margin-top:8px"><button class="small" onclick="openEdit(${i.id})">编辑</button>
+ <button class="small" onclick="useUp(${i.id})">用完了</button></div></div>`;
+}
+function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function showTab(t){
+ itemsView.style.display=t==="items"?"":"none";buyView.style.display=t==="buy"?"":"none";
+ tabItems.classList.toggle("on",t==="items");tabBuy.classList.toggle("on",t==="buy");
+}
+async function maybeAddBuy(i){
+ if(Number(i.quantity)<=Number(i.min_quantity)&&!buy.some(b=>b.item_id===i.id)){
+  await req("/shopping_items",{method:"POST",body:JSON.stringify({name:i.name,quantity:Math.max(1,Number(i.min_quantity)*2-Number(i.quantity)),unit:i.unit,item_id:i.id})});
+ }
+}
+async function changeQty(id,delta){
+ const i=items.find(x=>x.id===id);const q=Math.max(0,Number(i.quantity)+delta);
+ await req("/items?id=eq."+id,{method:"PATCH",body:JSON.stringify({quantity:q,updated_at:new Date().toISOString()})});
+ i.quantity=q;await maybeAddBuy(i);await load();
+}
+async function useUp(id){
+ const i=items.find(x=>x.id===id);
+ await req("/items?id=eq."+id,{method:"PATCH",body:JSON.stringify({quantity:0,updated_at:new Date().toISOString()})});
+ i.quantity=0;await maybeAddBuy(i);await load();showTab("buy");
+}
+async function doneBuy(id){
+ const b=buy.find(x=>x.id===id);
+ if(b.item_id){const i=items.find(x=>x.id===b.item_id);if(i)await req("/items?id=eq."+i.id,{method:"PATCH",body:JSON.stringify({quantity:Number(i.quantity)+Number(b.quantity),updated_at:new Date().toISOString()})});}
+ await req("/shopping_items?id=eq."+id,{method:"PATCH",body:JSON.stringify({done:true})});
+ await load();
+}
+async function removeBuy(id){await req("/shopping_items?id=eq."+id,{method:"DELETE"});await load()}
+function openAdd(){editId=null;dlgTitle.textContent="添加物品";delBtn.style.display="none";
+ fName.value="";fCat.value="日用品";fLoc.value="";fQty.value=1;fUnit.value="件";fMin.value=1;fExp.value="";fNotes.value="";dlg.showModal()}
+function openEdit(id){const i=items.find(x=>x.id===id);editId=id;dlgTitle.textContent="编辑物品";delBtn.style.display="";
+ fName.value=i.name;fCat.value=i.category;fLoc.value=i.location||"";fQty.value=i.quantity;fUnit.value=i.unit||"件";
+ fMin.value=i.min_quantity;fExp.value=i.expiry_date||"";fNotes.value=i.notes||"";dlg.showModal()}
+async function saveItem(){
+ if(!fName.value.trim()){alert("请填写名称");return}
+ const body={name:fName.value.trim(),category:fCat.value,location:fLoc.value.trim(),quantity:Number(fQty.value||0),
+ unit:fUnit.value.trim()||"件",min_quantity:Number(fMin.value||0),expiry_date:fExp.value||null,notes:fNotes.value.trim(),
+ updated_at:new Date().toISOString()};
+ if(editId)await req("/items?id=eq."+editId,{method:"PATCH",body:JSON.stringify(body)});
+ else{const r=await req("/items",{method:"POST",body:JSON.stringify(body)});await maybeAddBuy(r[0]);}
+ dlg.close();await load();
+}
+async function deleteItem(){if(!confirm("确定删除这件物品？"))return;
+ await req("/items?id=eq."+editId,{method:"DELETE"});dlg.close();await load()}
+load().catch(e=>{list.innerHTML=`<div class="empty">加载失败，请检查网络后刷新<br>${esc(e.message)}</div>`});
+setInterval(()=>load().catch(()=>{}),30000);
+</script>
+</body>
+</html>
