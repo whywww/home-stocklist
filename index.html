@@ -48,13 +48,15 @@ input,select{width:100%;padding:11px;border:1px solid #ddd3c2;border-radius:12px
 <div id="loginView" style="display:none;padding:60px 24px;max-width:420px;margin:0 auto">
 <h1 style="text-align:center">家庭库存清单</h1>
 <p style="text-align:center;color:#8a7f70">登录后查看和家人共享的库存</p>
-<label>邮箱</label><input id="email" type="email" autocomplete="email">
+<form onsubmit="event.preventDefault();login()">
+<label>邮箱</label><input id="email" type="email" autocomplete="username">
 <label>密码</label><input id="password" type="password" autocomplete="current-password">
-<div class="actions"><button class="primary" onclick="login()">登录</button>
-<button class="ghost" onclick="signup()">注册新账号</button></div>
+<label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#2b2620;margin-top:16px"><input id="remember" type="checkbox" checked style="width:auto">记住这台设备，下次自动登录</label>
+<div class="actions"><button class="primary" type="submit">登录</button>
+<button class="ghost" type="button" onclick="signup()">注册新账号</button></div></form>
 <p id="loginMsg" style="color:#dc2626;text-align:center"></p></div>
 <div id="appView" style="display:none">
-<header><h1>家庭库存清单</h1><div class="sub">日用品 · 食品 · 药品，和家人共同维护</div></header>
+<header><div class="row"><div class="grow"><h1>家庭库存清单</h1><div class="sub">日用品 · 食品 · 药品，和家人共同维护</div></div><button class="small" onclick="logout()">退出登录</button></div></header>
 <section class="stats">
 <div class="stat"><b id="sTotal">-</b><span>总物品</span></div>
 <div class="stat warn"><b id="sSoon">-</b><span>30天内临期</span></div>
@@ -95,10 +97,55 @@ input,select{width:100%;padding:11px;border:1px solid #ddd3c2;border-radius:12px
 <script>
 const API="https://yluhstevltppqriptezw.supabase.co/rest/v1";
 const KEY="sb_publishable_8gx_y8Qcu3_dS0nieUKQKg_Xbxy1L-G";
-let TOKEN=localStorage.getItem("stock_token")||"";
+let SESSION=null,TOKEN="",refreshing=null;
 const H={"apikey":KEY,"Content-Type":"application/json","Prefer":"return=representation"};
 let items=[],buy=[],cat="全部",editId=null;
-async function req(path,opt={}){const r=await fetch(API+path,{...opt,headers:{...H,"Authorization":"Bearer "+(TOKEN||KEY),...(opt.headers||{})}});if(r.status===401){logout()}if(!r.ok)throw new Error(await r.text());return r.status===204?null:r.json()}
+function readSession(){
+ for(const store of [localStorage,sessionStorage]){
+  try{const s=JSON.parse(store.getItem("stock_session")||"null");if(s&&s.access_token)return{...s,remember:store===localStorage}}catch(e){}
+ }
+ const legacy=localStorage.getItem("stock_token");
+ return legacy?{access_token:legacy,refresh_token:"",expires_at:0,remember:true}:null;
+}
+function saveSession(d,remember){
+ SESSION={access_token:d.access_token,refresh_token:d.refresh_token||"",expires_at:d.expires_at||(Math.floor(Date.now()/1000)+(d.expires_in||3600)),remember};
+ TOKEN=SESSION.access_token;
+ const store=remember?localStorage:sessionStorage,other=remember?sessionStorage:localStorage;
+ store.setItem("stock_session",JSON.stringify(SESSION));
+ other.removeItem("stock_session");
+ localStorage.removeItem("stock_token");
+}
+async function refreshSession(){
+ if(!SESSION||!SESSION.refresh_token)return false;
+ if(refreshing)return refreshing;
+ const doRefresh=async()=>{
+  // Another tab may have just refreshed and rotated the token; re-read first.
+  const stored=readSession();
+  if(stored&&stored.access_token!==SESSION.access_token&&stored.expires_at>Date.now()/1000+60){
+   SESSION=stored;TOKEN=stored.access_token;return true;
+  }
+  const r=await fetch("https://yluhstevltppqriptezw.supabase.co/auth/v1/token?grant_type=refresh_token",{method:"POST",
+   headers:{"apikey":KEY,"Content-Type":"application/json"},
+   body:JSON.stringify({refresh_token:SESSION.refresh_token})});
+  if(!r.ok)return false;
+  saveSession(await r.json(),SESSION.remember);
+  return true;
+ };
+ refreshing=(navigator.locks?navigator.locks.request("stock-session-refresh",doRefresh):doRefresh())
+  .catch(()=>false).finally(()=>{refreshing=null});
+ return refreshing;
+}
+async function ensureFresh(){
+ if(SESSION&&SESSION.refresh_token&&SESSION.expires_at-Date.now()/1000<120)await refreshSession();
+}
+async function req(path,opt={},retried=false){
+ await ensureFresh();
+ const r=await fetch(API+path,{...opt,headers:{...H,"Authorization":"Bearer "+(TOKEN||KEY),...(opt.headers||{})}});
+ if(r.status===401&&!retried&&await refreshSession())return req(path,opt,true);
+ if(r.status===401){logout();throw new Error("登录已过期，请重新登录")}
+ if(!r.ok)throw new Error(await r.text());
+ return r.status===204?null:r.json();
+}
 async function load(){
  items=await req("/items?select=*&order=expiry_date.asc.nullslast,created_at.desc");
  buy=await req("/shopping_items?select=*&done=eq.false&order=created_at.desc");
@@ -186,18 +233,25 @@ async function auth(path){
  return d;
 }
 async function login(){try{const d=await auth("token?grant_type=password");
- TOKEN=d.access_token;localStorage.setItem("stock_token",TOKEN);enterApp();
+ saveSession(d,remember.checked);
+ if(remember.checked)localStorage.setItem("stock_email",email.value.trim());
+ else localStorage.removeItem("stock_email");
+ enterApp();
 }catch(e){loginMsg.textContent="登录失败："+e.message}}
 async function signup(){try{const d=await auth("signup");
- if(d.access_token){TOKEN=d.access_token;localStorage.setItem("stock_token",TOKEN);enterApp();}
+ if(d.access_token){saveSession(d,remember.checked);enterApp();}
  else loginMsg.style.color="#2b2620",loginMsg.textContent="注册成功，请查收验证邮件后登录";
 }catch(e){loginMsg.textContent="注册失败："+e.message}}
-function logout(){TOKEN="";localStorage.removeItem("stock_token");
+function logout(){SESSION=null;TOKEN="";
+ localStorage.removeItem("stock_session");sessionStorage.removeItem("stock_session");localStorage.removeItem("stock_token");
  appView.style.display="none";loginView.style.display="";}
 function enterApp(){loginView.style.display="none";appView.style.display="";
- load().catch(e=>{list.innerHTML=`<div class="empty">加载失败<br>${esc(e.message)}</div>`});}
-if(TOKEN)enterApp();else loginView.style.display="";
-setInterval(()=>{if(TOKEN)load().catch(()=>{})},30000);
+ load().catch(e=>{if(TOKEN)list.innerHTML=`<div class="empty">加载失败<br>${esc(e.message)}</div>`});}
+email.value=localStorage.getItem("stock_email")||"";
+SESSION=readSession();TOKEN=SESSION?SESSION.access_token:"";
+if(SESSION)enterApp();else loginView.style.display="";
+setInterval(()=>{if(TOKEN&&!document.hidden)load().catch(()=>{})},30000);
+document.addEventListener("visibilitychange",()=>{if(TOKEN&&!document.hidden)load().catch(()=>{})});
 </script>
 </body>
 </html>
